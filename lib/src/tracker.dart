@@ -359,7 +359,7 @@ class Tracker {
       return;
     }
     final list = [
-      for (final p in _queue) {'e': p.event, 'at': p.at, 'sid': p.sid, 'vid': p.vid ?? '', 'b': p.batch ?? ''},
+      for (final p in _queue) {'e': p.event, 'at': p.at, 'sid': p.sid, 'vid': p.vid ?? '', 'b': p.batch ?? ''}, // not sent
     ];
     _saved.save(jsonEncode(list));
   }

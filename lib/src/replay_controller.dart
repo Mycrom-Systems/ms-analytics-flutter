@@ -53,7 +53,7 @@ class ReplaySettings {
   }
 
   /// The settings as JSON, for the settings store.
-  Map<String, Object?> toJson() => {'on': on, 'sample': sample, 'maskText': maskText};
+  Map<String, Object?> toJson() => {'on': on, 'sample': sample, 'maskText': maskText}; // not sent
 }
 
 /// One chunk waiting to be uploaded: its body, the session it belongs to and its retry state.
