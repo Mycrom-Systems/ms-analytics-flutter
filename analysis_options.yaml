@@ -1,0 +1,16 @@
+# Lint rules for this package: Flutter's recommended set, plus doc comments on every public name.
+include: package:flutter_lints/flutter.yaml
+
+analyzer:
+  exclude:
+    - build/**
+  language:
+    strict-casts: true
+    strict-raw-types: true
+
+linter:
+  rules:
+    - public_member_api_docs
+    - prefer_single_quotes
+    - always_declare_return_types
+    - unawaited_futures

@@ -1,0 +1,11 @@
+# Build output and tool caches (never committed).
+.dart_tool/
+build/
+.packages
+.flutter-plugins
+.flutter-plugins-dependencies
+# A package does not commit its lock file; apps that use it keep their own.
+pubspec.lock
+.idea/
+*.iml
+.DS_Store
