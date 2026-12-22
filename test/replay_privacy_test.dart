@@ -14,6 +14,11 @@ import 'package:metricsensei_analytics/src/tracker.dart';
 
 /// Settings kept in memory.
 class _Settings implements SettingsStore {
+  /// Starts with the replay settings an earlier run kept, when given.
+  _Settings([String? replay]) {
+    set(ReplayController.settingsKey, replay);
+  }
+
   final Map<String, String> _values = {};
 
   @override
@@ -21,6 +26,17 @@ class _Settings implements SettingsStore {
 
   @override
   void set(String key, String? value) => value == null ? _values.remove(key) : _values[key] = value;
+}
+
+/// Paints one key of a keypad, or all of them.
+class _Key extends CustomPainter {
+  const _Key();
+
+  @override
+  void paint(Canvas canvas, Size size) => canvas.drawCircle(size.center(Offset.zero), 20, Paint());
+
+  @override
+  bool shouldRepaint(_Key old) => false;
 }
 
 /// A PIN pad: 1 to 9 in three rows, then the 0 under the 8. Calls [onKey] with the key pressed.
@@ -40,7 +56,7 @@ void main() {
   final data = jsonDecode(File('test/data/tap_vectors.json').readAsStringSync()) as Map<String, dynamic>;
   for (final c in (data['cases'] as List).cast<Map<String, dynamic>>()) {
     test('${c['name']}', () {
-      final nodes = hideKeypads((c['nodes'] as List).cast<Map<String, Object?>>());
+      final nodes = hideKeypads((c['nodes'] as List).cast<Map<String, Object?>>())!;
       for (final tap in (c['taps'] as List).cast<Map<String, dynamic>>()) {
         final kept = tapAllowed(nodes, (tap['x'] as num).toDouble(), (tap['y'] as num).toDouble());
         expect(kept, tap['keep'], reason: '$tap');
@@ -55,7 +71,7 @@ void main() {
     var now = 1700000000000;
 
     /// Shows [body] on a phone-sized screen with a recording running.
-    Future<void> show(WidgetTester tester, Widget body) async {
+    Future<void> show(WidgetTester tester, Widget body, {bool answered = true}) async {
       tester.view.devicePixelRatio = 3;
       tester.view.physicalSize = const Size(1170, 2532);
       addTearDown(tester.view.reset);
@@ -67,14 +83,14 @@ void main() {
           sent.add(jsonDecode(jsonEncode(body)) as Map<String, Object?>);
           return const Answer(202);
         },
-        store: _Settings(),
+        store: _Settings(answered ? null : '{"on":true,"sample":100,"maskText":true}'),
         session: () => '0' * 32,
         visitor: () => 'v' * 32,
         os: 'iOS',
       )
         ..configure('MS-APP00001', 'com.acme.shop', 'https://h')
-        ..setConsent(true)
-        ..applySettings(const ReplaySettings(on: true, sample: 100, maskText: false));
+        ..setConsent(true);
+      if (answered) controller.applySettings(const ReplaySettings(on: true, sample: 100, maskText: false));
       recorder = ReplayRecorder(controller)
         ..start()
         ..tick();
@@ -126,6 +142,41 @@ void main() {
       await finger.up();
       expect(await taps(), 1);
       expect(((sent.single['taps']! as List).single as Map)['at'], now - 300);
+    });
+
+    testWidgets('a PIN pad painted key by key, or as one picture, keeps no tap', (tester) async {
+      for (final size in [80.0, 300.0]) {
+        await show(
+          tester,
+          Column(
+            children: [
+              ElevatedButton(onPressed: () {}, child: const Text('Next')),
+              const SizedBox(height: 150), // the row above a pad counts as part of it
+              for (var row = 0; row < (size > 100 ? 1 : 3); row++)
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    for (var i = 0; i < (size > 100 ? 1 : 3); i++)
+                      Padding(
+                        padding: const EdgeInsets.all(8),
+                        child: CustomPaint(key: ValueKey('$row$i'), size: Size.square(size), painter: const _Key()),
+                      ),
+                  ],
+                ),
+            ],
+          ),
+        );
+        await tester.tap(find.byKey(const ValueKey('00')), warnIfMissed: false);
+        await tester.tap(find.text('Next'));
+        expect(await taps(), 1);
+        expect('${sent.single['frames']}', isNot(contains('grey'))); // only taps are judged by it
+      }
+    });
+
+    testWidgets('no tap is recorded before the site answered in this run', (tester) async {
+      await show(tester, Center(child: ElevatedButton(onPressed: () {}, child: const Text('Next'))), answered: false);
+      await tester.tap(find.text('Next'));
+      expect(await taps(), 0);
     });
 
     testWidgets('a tap in a private area is not recorded', (tester) async {

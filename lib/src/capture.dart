@@ -161,7 +161,11 @@ class _Walker {
   /// The nodes found so far, back to front.
   final List<Map<String, Object?>> out = [];
 
-  /// What isn't painted but may still take touches (inside a zero opacity); only used to judge taps.
+  /// Something painted by the app's own code that is bigger than this both ways could hold a keypad.
+  static const double _canvas = 100;
+
+  /// What isn't painted but may still take touches (inside a zero opacity), or is painted by the app's own code; only
+  /// used to judge taps.
   final List<Map<String, Object?>> unseen = [];
 
   /// True while looking at something that isn't painted.
@@ -274,6 +278,12 @@ class _Walker {
       _add(ReplayCapture._node('image', rect));
       return true;
     }
+    if (ro is RenderCustomPaint && ro.child == null && (ro.painter ?? ro.foregroundPainter) != null) {
+      // One key of a keypad, or a whole one: what is painted can't be told. Only to judge taps, never sent.
+      final big = rect.width > _canvas && rect.height > _canvas;
+      _add(ReplayCapture._node(big ? 'grey' : 'box', rect), unseenOnly: true);
+      return true;
+    }
     if (ro is RenderDecoratedBox) {
       final d = ro.decoration;
       if (d is BoxDecoration) {
@@ -324,9 +334,9 @@ class _Walker {
     return null;
   }
 
-  /// Adds [node] while there is room.
-  void _add(Map<String, Object?> node) {
-    final list = _hidden ? unseen : out;
+  /// Adds [node] while there is room; [unseenOnly] keeps it out of the frame.
+  void _add(Map<String, Object?> node, {bool unseenOnly = false}) {
+    final list = _hidden || unseenOnly ? unseen : out;
     if (list.length < limit) list.add(node);
   }
 }
@@ -406,7 +416,8 @@ class ReplayRecorder {
     try {
       if (!controller.wantsTaps) return false;
       final nodes = ReplayCapture.forTap();
-      return nodes != null && tapAllowed(hideKeypads(nodes), at.dx, at.dy);
+      final seen = nodes == null ? null : hideKeypads(nodes);
+      return seen != null && tapAllowed(seen, at.dx, at.dy);
     } catch (_) {
       return false; // replay must never break the app
     }

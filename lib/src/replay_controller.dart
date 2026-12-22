@@ -154,6 +154,10 @@ class ReplayController {
   final String _tab;
 
   late ReplaySettings _settings;
+
+  /// True once the site answered in this run: settings kept from an earlier one don't allow taps.
+  bool _answered = false;
+
   late bool _consent;
   bool _optedOut = false;
 
@@ -214,6 +218,7 @@ class ReplayController {
   /// Sets (or changes) the site, app and host.
   void configure(String siteId, String appId, String host) {
     if (_siteId.isNotEmpty && (siteId != _siteId || appId != _appId)) drop();
+    if (siteId != _siteId) _answered = false;
     _siteId = siteId;
     _appId = appId;
     _endpoint = '$host/v1/app/replay';
@@ -236,6 +241,7 @@ class ReplayController {
   /// Makes [s] the settings in force and saves them (settings only, never recording data).
   void applySettings(ReplaySettings s) {
     _settings = s;
+    _answered = true;
     _store.set(settingsKey, jsonEncode(s.toJson()));
     final sid = _sid;
     if (!s.on || (sid != null && !isSampled(sid, s.sample))) drop();
@@ -290,18 +296,22 @@ class ReplayController {
   }
 
   /// Adds one frame: the [screen] it shows and its [nodes] (back to front), with the screen's size [sw] x [sh] in
-  /// logical pixels. A keypad the app draws becomes one grey box. A frame equal to the last one is skipped. Nodes beyond 400 and text beyond 200 characters are
-  /// cut. Returns true when the frame was kept.
+  /// logical pixels. A keypad the app draws becomes one grey box. A frame equal to the last one is skipped. Nodes beyond
+  /// 400 and text beyond 200 characters are cut. Returns true when the frame was kept.
   bool addFrame(List<Map<String, Object?>> nodes, {required double sw, required double sh, String? screen}) {
     final sid = _recordable();
     if (sid == null) return false;
     final now = _clock();
     if (sid != _sid) _startRecording(sid, now);
     final name = _cut(screen ?? screenName, maxScreen);
+    // Too much on it to look for keypads: one grey box, like a screen that was cut short.
     final n = hideKeypads(<Map<String, Object?>>[
-      for (final node in nodes.take(maxNodes))
-        if (node['tx'] is String) {...node, 'tx': _cut(node['tx']! as String, maxText)} else node,
-    ]);
+          for (final node in nodes.take(maxNodes))
+            if (node['tx'] is String) {...node, 'tx': _cut(node['tx']! as String, maxText)} else node,
+        ]) ??
+        [
+          <String, Object?>{'k': 'grey', 'x': 0, 'y': 0, 'w': sw, 'h': sh},
+        ];
     final key = jsonEncode([name, n]);
     if (key == _lastFrame) return false;
     _lastFrame = key;
@@ -323,7 +333,7 @@ class ReplayController {
   }
 
   /// True while a recording is running that could take another tap.
-  bool get wantsTaps => _sid != null && _recordable() == _sid && _taps.length < maxTaps;
+  bool get wantsTaps => _answered && _sid != null && _recordable() == _sid && _taps.length < maxTaps;
 
   /// The time now (ms epoch), for the moment a finger goes down.
   int now() => _clock();

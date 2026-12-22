@@ -75,11 +75,18 @@ screen view for each.
 - `MsPrivate(child: ...)` hides a whole area: one grey box, nothing in it is read and no tap on it is recorded. Use
   it for PIN pads, card and health details, and screens where the choice itself is personal. It wins over `MsUnmask`.
 - A number pad or keyboard the app draws itself from buttons or labels is found by its layout and shown as one grey
-  box. Don't rely on that alone: one drawn as pictures or by a `CustomPainter` can't be recognised. Wrap every PIN
-  pad in `MsPrivate`.
+  box. Don't rely on that alone. Not found: keys in a ring (a dial) or another uneven layout, fewer than seven
+  digits on screen at once, keys that are images, digits in only two columns that aren't all there, and a pad drawn
+  by a `CustomPainter` that has a child. Wrap every PIN pad in `MsPrivate`.
+- The same rule makes other grids of buttons or labels in three or more even columns (tables, calendars, tiles) grey
+  when seven or more cells are on screen, and taps on them aren't recorded. That is the safe side.
+- What a `CustomPainter` draws can't be read. No tap is recorded on a `CustomPaint` that is over 100 x 100 pixels
+  and has no child.
 - Taps are positions only. A tap on anything grey is dropped, judged by the screen at the moment the finger goes
-  down, so this also holds for the first tap on a PIN pad that has just opened, and for one under a zero opacity. A
-  screen with 400 boxes or more is one grey box and keeps no tap.
+  down, so this also holds for the first tap on a PIN pad that has just opened, and for one under a zero opacity. No
+  tap is recorded on a password field, and none until the service has answered in this app run.
+- A screen with 400 boxes or more, or with too many labels in no order to look through for keypads, is one grey box
+  and keeps no tap.
 - Text fields (`TextField`, `CupertinoTextField`, anything built on `EditableText`) are always an empty "input"
   box, even inside `MsUnmask`; their hint and label carry no text either. Fields with `obscureText` are "secure"
   boxes. They can never be unmasked.

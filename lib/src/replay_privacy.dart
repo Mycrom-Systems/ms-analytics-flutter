@@ -15,23 +15,55 @@ import 'dart:math';
 /// One wireframe node as the contract describes it (see capture.dart).
 typedef ReplayNode = Map<String, Object?>;
 
-/// A key is at least this big and at most this big, in points (bigger things are cards or photos).
+/// A key is at least this big, in points.
 const double _minW = 4;
-const double _maxW = 360;
 const double _minH = 8;
-const double _maxH = 160;
 
-/// Centres this close, in points, are in the same row or column.
+/// A key is at most this big, in points, or this share of the window when that is more (bigger things are cards).
+const double _maxW = 360;
+const double _maxWShare = 0.36;
+const double _maxH = 160;
+const double _maxHShare = 0.2;
+
+/// Centres this close, in points, are in the same column; in the same row also when they are a quarter key apart.
 const double _near = 8;
 
-/// Fewest keys that make a keypad: the digits 1 to 9, less one that is made differently (a 1 without letters).
-const int _minKeys = 8;
+/// Fewest keys in only two columns that make a keypad: all ten digits, five rows of two.
+const int _minKeysOfTwo = 10;
+
+/// Fewest keys that make a keypad: the digits 1 to 9, less two that are made differently or don't show.
+const int _minKeys = 7;
 
 /// This many keys in one row are a row of digits, a letter keyboard or a calendar.
 const int _longRow = 7;
 
-/// Rows of one keypad are at most this far apart, in points.
+/// Rows of one keypad are at most this far apart, in points, or this share of the window.
 const double _maxPitch = 220;
+const double _maxPitchShare = 0.3;
+
+/// A key by itself (a 0) this many rows above or below the others still belongs to them.
+const double _loner = 2.5;
+
+/// The most comparisons for one screen: the search runs on the thread the app draws on.
+const int _maxWork = 60000;
+
+/// What one search may still spend, and the furthest apart two rows may be.
+class _Search {
+  /// Makes a search that may spend [work].
+  _Search(this.work, this.pitch);
+
+  /// The comparisons left.
+  int work;
+
+  /// The furthest apart two rows of one keypad may be, in points.
+  final double pitch;
+
+  /// Counts [n] comparisons. False once there were too many: the search is given up.
+  bool spend(int n) {
+    work -= n;
+    return work >= 0;
+  }
+}
 
 /// A rectangle in screen points: left, top, right and bottom.
 class _Area {
@@ -60,9 +92,11 @@ class _Cell {
 /// The number under [key] of [n] (0 when it has none).
 double _of(ReplayNode n, String key) => (n[key] as num? ?? 0).toDouble();
 
-/// [nodes] with every keypad replaced by one grey box, on top. The same list when there is none.
-List<ReplayNode> hideKeypads(List<ReplayNode> nodes) {
+/// [nodes] with every keypad replaced by one grey box, on top. The same list when there is none. Null when there was
+/// too much to search: a keypad may be there, so the screen must be treated as one that couldn't be read whole.
+List<ReplayNode>? hideKeypads(List<ReplayNode> nodes) {
   final areas = _keypads(nodes);
+  if (areas == null) return null;
   if (areas.isEmpty) return nodes;
   // One box around areas that overlap, so the same pad found twice (keys and their labels) is one box.
   final merged = <_Area>[];
@@ -84,12 +118,13 @@ List<ReplayNode> hideKeypads(List<ReplayNode> nodes) {
 }
 
 /// True when a tap at ([x], [y]) may be kept, given the screen as it was when the finger went down ([nodes], after
-/// [hideKeypads]). False on anything grey: a keypad, a private area, a web view, a map or anything else that can't
-/// be read.
+/// [hideKeypads]). False on anything grey (a keypad, a private area, a web view, a map or anything else that can't be
+/// read) and on a password field.
 bool tapAllowed(List<ReplayNode> nodes, double x, double y) => !nodes.any((n) {
       final left = _of(n, 'x');
       final top = _of(n, 'y');
-      return n['k'] == 'grey' && x >= left && x <= left + _of(n, 'w') && y >= top && y <= top + _of(n, 'h');
+      final closed = n['k'] == 'grey' || n['k'] == 'secure';
+      return closed && x >= left && x <= left + _of(n, 'w') && y >= top && y <= top + _of(n, 'h');
     });
 
 /// True when [n]'s centre is in [a] and it isn't something bigger behind it (a card, the screen's background).
@@ -101,77 +136,138 @@ bool _within(ReplayNode n, _Area a) {
   return x >= a.l && x <= a.r && y >= a.t && y <= a.b && w * h <= (a.r - a.l) * (a.b - a.t);
 }
 
-/// Every area of [nodes] laid out like a keypad. Only boxes and labels count: a grid of photos isn't one.
-List<_Area> _keypads(List<ReplayNode> nodes) {
+/// Every area of [nodes] laid out like a keypad. Only boxes and labels count: a grid of photos isn't one. Null when
+/// there was too much to look through.
+List<_Area>? _keypads(List<ReplayNode> nodes) {
+  // The window reaches at least as far as what is in it.
+  var width = 0.0;
+  var height = 0.0;
+  for (final n in nodes) {
+    width = max(width, _of(n, 'x') + _of(n, 'w'));
+    height = max(height, _of(n, 'y') + _of(n, 'h'));
+  }
+  final maxW = max(_maxW, _maxWShare * width);
+  final maxH = max(_maxH, _maxHShare * height);
   final cells = <_Cell>[];
   for (final n in nodes) {
     final w = _of(n, 'w');
     final h = _of(n, 'h');
-    if ((n['k'] == 'box' || n['k'] == 'text') && w >= _minW && w <= _maxW && h >= _minH && h <= _maxH) {
+    if ((n['k'] == 'box' || n['k'] == 'text') && w >= _minW && w <= maxW && h >= _minH && h <= maxH) {
       cells.add(_Cell(_of(n, 'x') + w / 2, _of(n, 'y') + h / 2, w, h));
     }
   }
-  if (cells.length < _longRow) return const [];
   final found = <_Area>[];
-  final seen = <(int, int)>{};
+  if (cells.length < _minKeys) return found;
+  final search = _Search(_maxWork, max(_maxPitch, _maxPitchShare * height));
+  final sizes = <(int, int)>{};
+  final seen = <String>{};
   for (final seed in cells) {
-    if (!seen.add((seed.w.round(), seed.h.round()))) continue;
+    // Widths a fifth apart find the same keys, so only one of them is tried.
+    if (!sizes.add(((log(seed.w) / log(1.2)).floor(), seed.h.round()))) continue;
+    if (!search.spend(cells.length)) return null;
     // Keys share a height; a label's width depends on its digit ("1" is narrower than "8").
-    final alike = [
-      for (final c in cells)
-        if ((c.h - seed.h).abs() <= 0.2 * seed.h && c.w >= 0.5 * seed.w && c.w <= 2 * seed.w) c,
+    final alike = <int>[
+      for (final (i, c) in cells.indexed)
+        if ((c.h - seed.h).abs() <= 0.2 * seed.h && c.w >= 0.5 * seed.w && c.w <= 2 * seed.w) i,
     ];
-    if (alike.length >= _longRow) found.addAll(_keypadsIn(alike));
+    if (alike.length < _minKeys || !seen.add(alike.join(' '))) continue;
+    if (!_addKeypads([for (final i in alike) cells[i]], search, found)) return null;
   }
   return found;
 }
 
-/// The keypads among cells of one size.
-List<_Area> _keypadsIn(List<_Cell> cells) {
+/// Adds the keypads among cells of one size to [found]. False when that was too much work.
+bool _addKeypads(List<_Cell> cells, _Search search, List<_Area> found) {
   final rows = _rowsOf(cells);
-  return [
-    for (final row in rows)
-      if (_columnsOf(row).length >= _longRow) _around(row, _near, row.map((c) => c.h).reduce(max)),
-    for (final template in rows)
-      for (final columns in _evenRuns(_columnsOf(template))) ..._gridsIn(rows, columns),
-  ];
+  final centres = [for (final row in rows) _columnsOf(row)];
+  for (final (i, row) in rows.indexed) {
+    if (centres[i].length >= _longRow) found.add(_around(row, _near, row.map((c) => c.h).reduce(max)));
+  }
+  final tried = <String>{};
+  for (final template in centres) {
+    for (final columns in template.length == 2 ? [template] : _evenRuns(template)) {
+      if (!tried.add(columns.map((x) => x.round()).join(' '))) continue;
+      if (!search.spend(cells.length + rows.length * columns.length)) return false;
+      found.addAll(_gridsIn(rows, centres, columns, search.pitch));
+    }
+  }
+  return true;
 }
 
-/// The blocks of rows whose cells stand in [columns] and hold enough keys to be a keypad.
-List<_Area> _gridsIn(List<List<_Cell>> rows, List<double> columns) {
+/// The blocks of rows whose keys stand in [columns] and are enough to be a keypad. [centres] are the rows' centres;
+/// rows more than [pitch] apart aren't one block.
+List<_Area> _gridsIn(List<List<_Cell>> rows, List<List<double>> centres, List<double> columns, double pitch) {
   final found = <_Area>[];
-  var block = <List<_Cell>>[];
+  var block = <int>[];
   var keys = 0;
   void finish() {
-    if (block.length >= 2 && keys >= _minKeys) {
-      final pitch = (block.last.first.y - block.first.first.y) / (block.length - 1);
-      final step = (columns.last - columns.first) / (columns.length - 1);
-      found.add(_around([for (final row in block) ...row], step / 2, pitch));
-    }
+    final area = _keypadArea(rows, centres, block, keys, columns);
+    if (area != null) found.add(area);
     block = [];
     keys = 0;
   }
 
-  for (final row in rows) {
-    final inColumns = [
-      for (final c in row)
-        if (columns.any((x) => (c.x - x).abs() <= _near)) c,
-    ];
-    final count = _columnsOf(inColumns).length;
-    if (count < 2) continue; // a lone cell isn't part of the grid
-    if (block.isNotEmpty && row.first.y - block.last.first.y > _maxPitch) finish();
-    block.add(inColumns);
+  for (var i = 0; i < rows.length; i++) {
+    final count = _matches(centres[i], columns);
+    if (count < 2) continue; // a row with one key isn't part of the grid
+    if (block.isNotEmpty && rows[i].first.y - rows[block.last].first.y > pitch) finish();
+    block.add(i);
     keys += count;
   }
   finish();
   return found;
 }
 
+/// The area of the keypad whose [block] of rows has [keys] keys in [columns], or null when they are too few. A key by
+/// itself in its row (the 7 when 8 and 9 don't show, the 0) counts too, but only one: a list below isn't more keys.
+_Area? _keypadArea(
+  List<List<_Cell>> rows,
+  List<List<double>> centres,
+  List<int> block,
+  int keys,
+  List<double> columns,
+) {
+  // One fewer here, for the key by itself.
+  if (block.length < 2 || keys < (columns.length == 2 ? _minKeysOfTwo : _minKeys - 1)) return null;
+  final top = rows[block.first].first.y;
+  final bottom = rows[block.last].first.y;
+  final pitch = (bottom - top) / (block.length - 1);
+  final step = (columns.last - columns.first) / (columns.length - 1);
+  final reach = _loner * pitch;
+  final alone = [
+    for (final (i, row) in rows.indexed)
+      if (row.first.y >= top - reach && row.first.y <= bottom + reach && _matches(centres[i], columns) == 1) row,
+  ];
+  if (keys + min(alone.length, 1) < _minKeys) return null;
+  final pad = _around(_cellsIn([for (final i in block) rows[i]], columns), step / 2, pitch);
+  return alone.isEmpty ? pad : pad.around(_around(_cellsIn(alone, columns), _near, _near));
+}
+
+/// How many of [columns] have a centre of [xs] in them; both are sorted. A plain loop: it runs for every row and grid.
+int _matches(List<double> xs, List<double> columns) {
+  var count = 0;
+  var i = 0;
+  for (final column in columns) {
+    while (i < xs.length && xs[i] < column - _near) {
+      i++;
+    }
+    if (i < xs.length && xs[i] <= column + _near) count++;
+  }
+  return count;
+}
+
+/// The cells of [rows] that stand in one of [columns].
+List<_Cell> _cellsIn(List<List<_Cell>> rows, List<double> columns) => [
+      for (final row in rows)
+        for (final c in row)
+          if (columns.any((x) => (c.x - x).abs() <= _near)) c,
+    ];
+
 /// Groups [cells] into rows by the height of their centres, top to bottom; each row is sorted left to right.
 List<List<_Cell>> _rowsOf(List<_Cell> cells) {
   final rows = <List<_Cell>>[];
   for (final c in [...cells]..sort((a, b) => a.y.compareTo(b.y))) {
-    if (rows.isNotEmpty && c.y - rows.last.first.y <= _near) {
+    if (rows.isNotEmpty && c.y - rows.last.first.y <= max(_near, rows.last.first.h / 4)) {
       rows.last.add(c);
     } else {
       rows.add([c]);
