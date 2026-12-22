@@ -4,7 +4,7 @@
 /// It walks the element tree from the root (only the elements that are on stage, so routes hidden under another
 /// route are left out) and reads each element's render object for its place and size. Widgets tell it what a
 /// box is: `MsUnmask` lets static text below it be sent, a text field is always an "input" (or "secure" when it
-/// hides its text) and never carries text, platform views and textures (web views, maps, camera, video) are grey.
+/// hides its text) and never carries text, everything inside an `MsPrivate` is one grey box, platform views and textures (web views, maps, camera, video) are grey.
 library;
 
 import 'dart:async';
@@ -15,6 +15,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 
 import 'replay_controller.dart';
+import 'replay_privacy.dart';
 
 /// Marks the static text below it as safe to show in session replay. Everything else stays masked: text outside
 /// an `MsUnmask` is sent as a box only, and text fields can never be unmasked (they never send their text, even
@@ -28,6 +29,25 @@ class MsUnmask extends StatelessWidget {
   const MsUnmask({super.key, required this.child});
 
   /// The widget whose static text is unmasked.
+  final Widget child;
+
+  /// Returns [child] unchanged: the marker only matters to the capture code.
+  @override
+  Widget build(BuildContext context) => child;
+}
+
+/// Hides everything below it in session replay: one grey box, nothing in it is read and no tap on it is recorded.
+/// For PIN pads, card and health details, and screens where a choice itself is personal. It wins over [MsUnmask],
+/// inside or around it.
+///
+/// ```dart
+/// MsPrivate(child: PinPad())
+/// ```
+class MsPrivate extends StatelessWidget {
+  /// Wraps [child], which then never appears in session replay.
+  const MsPrivate({super.key, required this.child});
+
+  /// The private widget.
   final Widget child;
 
   /// Returns [child] unchanged: the marker only matters to the capture code.
@@ -122,6 +142,11 @@ class _Walker {
   void visit(Element e, {required bool unmasked, required bool inInput}) {
     if (out.length >= limit) return;
     final w = e.widget;
+    if (w is MsPrivate) {
+      final area = _areaCovered(e).intersect(screen);
+      if (!area.isEmpty) _add(ReplayCapture._node('grey', area));
+      return;
+    }
     if (w is MsUnmask) unmasked = true;
     // A text field (Material's TextField, CupertinoTextField, or any field built on EditableText) keeps the
     // state that drives its selection gestures; its hint, label and typed text never carry text.
@@ -135,6 +160,30 @@ class _Walker {
     }
     // Only children on stage: a route covered by another one, an Offstage, an inactive IndexedStack child are skipped.
     e.debugVisitOnstageChildren((child) => visit(child, unmasked: unmasked, inInput: inInput));
+  }
+
+  /// The screen area [e] and everything on stage below it covers: a child may stick out of its parent, so the
+  /// outermost box alone isn't enough to hide a private area. The whole screen when a place can't be worked out.
+  Rect _areaCovered(Element e) {
+    var area = Rect.zero;
+    var cut = false; // true when what is below can't show outside this box (a scroll view, a clip)
+    void join(Rect r) {
+      if (!r.isEmpty) area = area.isEmpty ? r : area.expandToInclude(r);
+    }
+
+    if (e is RenderObjectElement) {
+      final ro = e.renderObject;
+      try {
+        if (ro is RenderBox && ro.attached && ro.hasSize) {
+          join(MatrixUtils.transformRect(ro.getTransformTo(null), Offset.zero & ro.size));
+          ro.visitChildren((child) => cut = cut || ro.describeApproximatePaintClip(child) != null);
+        }
+      } catch (_) {
+        return screen;
+      }
+    }
+    if (!cut) e.debugVisitOnstageChildren((child) => join(_areaCovered(child)));
+    return area;
   }
 
   /// True when [ro]'s parent paints it (false under a zero opacity, an Offstage, an empty clip...).
@@ -255,7 +304,7 @@ class ReplayRecorder {
   bool _started = false;
   Timer? _timer;
 
-  /// Where each pointer went down, to tell a tap from a drag.
+  /// Where each pointer that may become a recorded tap went down, to tell a tap from a drag.
   final Map<int, Offset> _downs = {};
 
   /// Starts watching frames and taps and the one-second capture timer. Safe to call more than once.
@@ -293,17 +342,31 @@ class ReplayRecorder {
     }
   }
 
-  /// Reports a tap: a pointer that went up close to where it went down.
+  /// Reports a tap: a pointer that went up close to where it went down. Whether it may be recorded is decided when
+  /// it goes down, by the screen at that moment (the app's reaction shows a frame later at the earliest).
   void _onPointer(PointerEvent event) {
     if (event is PointerDownEvent) {
-      _downs[event.pointer] = event.position;
+      if (_mayRecord(event.position)) _downs[event.pointer] = event.position;
     } else if (event is PointerUpEvent) {
       final down = _downs.remove(event.pointer);
       if (down != null && (event.position - down).distance < kTouchSlop) {
-        controller.addTap(event.position.dx, event.position.dy);
+        controller.addTap(down.dx, down.dy);
       }
     } else if (event is PointerCancelEvent) {
       _downs.remove(event.pointer);
+    }
+  }
+
+  /// True when a tap at [at] can't give away what was typed: the screen could be read whole and [at] is on nothing
+  /// grey (a keypad the app draws, a private area, a web view).
+  bool _mayRecord(Offset at) {
+    try {
+      if (!controller.wantsTaps) return false;
+      final nodes = ReplayCapture.captureApp(maskText: true);
+      if (nodes == null || nodes.length >= ReplayController.maxNodes) return false;
+      return tapAllowed(hideKeypads(nodes), at.dx, at.dy);
+    } catch (_) {
+      return false; // replay must never break the app
     }
   }
 }

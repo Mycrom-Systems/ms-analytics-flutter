@@ -127,6 +127,58 @@ void main() {
     expect(box['w'], 80);
   });
 
+  testWidgets('a private area is one grey box, whatever is in it or around it', (tester) async {
+    final controller = TextEditingController(text: '4111');
+    for (final wrap in <Widget Function(Widget)>[
+      (child) => MsPrivate(child: MsUnmask(child: child)),
+      (child) => MsUnmask(child: MsPrivate(child: child)),
+    ]) {
+      final nodes = await capture(
+        tester,
+        Align(
+          alignment: Alignment.topLeft,
+          child: wrap(
+            SizedBox(
+              width: 200,
+              height: 100,
+              child: Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  const Text('Diagnosis'),
+                  TextField(controller: controller),
+                  const Positioned(left: 150, top: 80, width: 100, height: 60, child: ColoredBox(color: Color(0xff0000ff))),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      final grey = kind(nodes, 'grey').single;
+      // The blue box sticks out of its parent: it is covered too.
+      expect([grey['x'], grey['y'], grey['w'], grey['h']], [0, 0, 250, 140]);
+      expect(nodes.where((n) => n['k'] == 'text' || n['k'] == 'input' || n['bg'] == '#0000ff'), isEmpty);
+    }
+  });
+
+  testWidgets('a private area that scrolls covers only what shows', (tester) async {
+    final nodes = await capture(
+      tester,
+      Column(
+        children: [
+          MsPrivate(
+            child: SizedBox(
+              height: 200,
+              child: SingleChildScrollView(child: Column(children: [for (var i = 0; i < 60; i++) const Text('Answer')])),
+            ),
+          ),
+          const Text('Below'),
+        ],
+      ),
+    );
+    expect(kind(nodes, 'grey').single['h'], 200);
+    expect(kind(nodes, 'text'), hasLength(1));
+  });
+
   testWidgets('images are placeholders', (tester) async {
     final nodes = await capture(tester, const SizedBox(width: 64, height: 64, child: RawImage(width: 64, height: 64)));
     final img = kind(nodes, 'image').single;

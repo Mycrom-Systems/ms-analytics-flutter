@@ -12,7 +12,7 @@ dependencies:
   metricsensei_analytics:
     git:
       url: https://github.com/Mycrom-Systems/ms-analytics-flutter.git
-      ref: v1.0.0
+      ref: v1.1.0
 ```
 
 Then `flutter pub get`.
@@ -71,6 +71,13 @@ screen view for each.
 - All text is masked by default: a text label is sent as a box, with no characters and no length. Wrap static
   labels you are happy to show in `MsUnmask(child: ...)`. When the site's "mask all text" setting is on, no text is
   sent even inside `MsUnmask`.
+- `MsPrivate(child: ...)` hides a whole area: one grey box, nothing in it is read and no tap on it is recorded. Use
+  it for PIN pads, card and health details, and screens where the choice itself is personal. It wins over `MsUnmask`.
+- A number pad or keyboard the app draws itself from buttons or labels is found by its layout and shown as one grey
+  box. Don't rely on that alone: one drawn as pictures or by a `CustomPainter` can't be recognised. Wrap every PIN
+  pad in `MsPrivate`.
+- Taps are positions only. A tap on anything grey is dropped, judged by the screen at the moment the finger goes
+  down, so this also holds for the first tap on a PIN pad that has just opened.
 - Text fields (`TextField`, `CupertinoTextField`, anything built on `EditableText`) are always an empty "input"
   box, even inside `MsUnmask`; their hint and label carry no text either. Fields with `obscureText` are "secure"
   boxes. They can never be unmasked.

@@ -208,7 +208,7 @@ void main() {
     expect(b['st'], started);
     expect(b['os'], 'iOS');
     expect(b['lib'], 'flutter');
-    expect(b['sv'], '1.0.0');
+    expect(b['sv'], '1.1.0');
     expect(b['sw'], 390);
     expect(b['sh'], 844);
     final frames = (b['frames'] as List).cast<Map<String, dynamic>>();

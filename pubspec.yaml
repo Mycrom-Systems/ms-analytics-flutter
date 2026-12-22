@@ -1,6 +1,6 @@
 name: metricsensei_analytics
 description: Metric Sensei Analytics for Flutter apps - screens, events, sessions, revenue and privacy-first session replay.
-version: 1.0.0
+version: 1.1.0
 homepage: https://github.com/Mycrom-Systems/ms-analytics-flutter
 publish_to: none
 

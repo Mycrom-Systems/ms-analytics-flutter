@@ -9,6 +9,7 @@ library;
 import 'dart:convert';
 import 'dart:math';
 
+import 'replay_privacy.dart';
 import 'sampling.dart';
 import 'tracker.dart';
 
@@ -287,7 +288,7 @@ class ReplayController {
   }
 
   /// Adds one frame: the [screen] it shows and its [nodes] (back to front), with the screen's size [sw] x [sh] in
-  /// logical pixels. A frame equal to the last one is skipped. Nodes beyond 400 and text beyond 200 characters are
+  /// logical pixels. A keypad the app draws becomes one grey box. A frame equal to the last one is skipped. Nodes beyond 400 and text beyond 200 characters are
   /// cut. Returns true when the frame was kept.
   bool addFrame(List<Map<String, Object?>> nodes, {required double sw, required double sh, String? screen}) {
     final sid = _recordable();
@@ -295,10 +296,10 @@ class ReplayController {
     final now = _clock();
     if (sid != _sid) _startRecording(sid, now);
     final name = _cut(screen ?? screenName, maxScreen);
-    final n = <Map<String, Object?>>[
+    final n = hideKeypads(<Map<String, Object?>>[
       for (final node in nodes.take(maxNodes))
         if (node['tx'] is String) {...node, 'tx': _cut(node['tx']! as String, maxText)} else node,
-    ];
+    ]);
     final key = jsonEncode([name, n]);
     if (key == _lastFrame) return false;
     _lastFrame = key;
@@ -319,9 +320,13 @@ class ReplayController {
     return true;
   }
 
-  /// Adds a tap at ([x], [y]) in logical pixels, when a recording is running.
+  /// True while a recording is running that could take another tap.
+  bool get wantsTaps => _sid != null && _recordable() == _sid && _taps.length < maxTaps;
+
+  /// Adds a tap at ([x], [y]) in logical pixels, when a recording is running. The caller has checked that the tap
+  /// may be recorded (ReplayRecorder in capture.dart).
   void addTap(double x, double y) {
-    if (_sid == null || _recordable() != _sid || _taps.length >= maxTaps) return;
+    if (!wantsTaps) return;
     _taps.add({'at': _clock(), 'x': _round(x), 'y': _round(y)});
   }
 
