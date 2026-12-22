@@ -95,7 +95,9 @@ class ReplayController {
         _visitor = visitor,
         _os = os,
         _tab = randomHex(random ?? Random.secure(), 8) {
-    _settings = _loadSettings();
+    // Text stays hidden until the site answers in this run: it may have been switched off since.
+    final saved = _loadSettings();
+    _settings = ReplaySettings(on: saved.on, sample: saved.sample, maskText: true);
     _consent = store.get(consentKey) == '1';
   }
 
@@ -323,11 +325,14 @@ class ReplayController {
   /// True while a recording is running that could take another tap.
   bool get wantsTaps => _sid != null && _recordable() == _sid && _taps.length < maxTaps;
 
-  /// Adds a tap at ([x], [y]) in logical pixels, when a recording is running. The caller has checked that the tap
-  /// may be recorded (ReplayRecorder in capture.dart).
-  void addTap(double x, double y) {
-    if (!wantsTaps) return;
-    _taps.add({'at': _clock(), 'x': _round(x), 'y': _round(y)});
+  /// The time now (ms epoch), for the moment a finger goes down.
+  int now() => _clock();
+
+  /// Adds a tap at ([x], [y]) in logical pixels, when a recording is running; [at] is when the finger went down. The
+  /// caller has checked that the tap may be recorded (ReplayRecorder in capture.dart).
+  void addTap(double x, double y, {int? at}) {
+    if (!wantsTaps || (at != null && at < _startedAt)) return; // from before this recording began
+    _taps.add({'at': at ?? _clock(), 'x': _round(x), 'y': _round(y)});
   }
 
   /// Starts recording session [sid] at [now]: the open chunk of an earlier session is sealed first. A session

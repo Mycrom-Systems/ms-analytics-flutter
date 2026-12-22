@@ -52,6 +52,7 @@ void main() {
     late List<Map<String, Object?>> sent;
     late ReplayController controller;
     late ReplayRecorder recorder;
+    var now = 1700000000000;
 
     /// Shows [body] on a phone-sized screen with a recording running.
     Future<void> show(WidgetTester tester, Widget body) async {
@@ -61,7 +62,7 @@ void main() {
       await tester.pumpWidget(MaterialApp(home: Scaffold(body: body)));
       sent = [];
       controller = ReplayController(
-        clock: () => 1700000000000,
+        clock: () => now,
         send: (url, body) async {
           sent.add(jsonDecode(jsonEncode(body)) as Map<String, Object?>);
           return const Answer(202);
@@ -107,6 +108,24 @@ void main() {
       }
       expect(pressed, [0, 4, 7, 9]);
       expect(await taps(), 1);
+    });
+
+    testWidgets('a PIN pad under a zero opacity still takes touches, so its taps are not recorded', (tester) async {
+      final pressed = <int>[];
+      await show(tester, Center(child: Opacity(opacity: 0, child: _pad(pressed.add))));
+      await tester.tap(find.text('5'));
+      expect(pressed, [5]);
+      expect(await taps(), 0);
+      expect('${sent.single['frames']}', isNot(contains('text'))); // and nothing of it is sent
+    });
+
+    testWidgets("a tap's time is when the finger went down", (tester) async {
+      await show(tester, Center(child: ElevatedButton(onPressed: () {}, child: const Text('Next'))));
+      final finger = await tester.startGesture(tester.getCenter(find.text('Next')));
+      now += 300;
+      await finger.up();
+      expect(await taps(), 1);
+      expect(((sent.single['taps']! as List).single as Map)['at'], now - 300);
     });
 
     testWidgets('a tap in a private area is not recorded', (tester) async {

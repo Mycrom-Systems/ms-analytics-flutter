@@ -230,12 +230,15 @@ void main() {
     expect([last['k'], last['x'], last['y'], last['w'], last['h']], ['grey', 0, 544, 390, 300]);
   });
 
-  testWidgets('at most 400 nodes', (tester) async {
+  testWidgets('a screen with too much on it is one grey box, and no tap may be judged by it', (tester) async {
     final nodes = await capture(
       tester,
       Wrap(children: [for (var i = 0; i < 600; i++) const SizedBox(width: 10, height: 10, child: Text('.'))]),
     );
-    expect(nodes.length, 400);
+    expect(nodes, [
+      {'k': 'grey', 'x': 0.0, 'y': 0.0, 'w': 390.0, 'h': 844.0},
+    ]);
+    expect(ReplayCapture.forTap(), isNull);
   });
 
   test('colours are #rrggbb, or #rrggbbaa when partly transparent, nothing when invisible', () {

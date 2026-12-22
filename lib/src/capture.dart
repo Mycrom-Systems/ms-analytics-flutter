@@ -4,7 +4,9 @@
 /// It walks the element tree from the root (only the elements that are on stage, so routes hidden under another
 /// route are left out) and reads each element's render object for its place and size. Widgets tell it what a
 /// box is: `MsUnmask` lets static text below it be sent, a text field is always an "input" (or "secure" when it
-/// hides its text) and never carries text, everything inside an `MsPrivate` is one grey box, platform views and textures (web views, maps, camera, video) are grey.
+/// hides its text) and never carries text, everything inside an
+/// `MsPrivate` is one grey box, platform views and textures (web views, maps, camera, video) are grey. A screen with
+/// too much on it is one grey box.
 library;
 
 import 'dart:async';
@@ -69,25 +71,47 @@ class ReplayCapture {
     double keyboard = 0,
     int maxNodes = ReplayController.maxNodes,
   }) {
-    final walker = _Walker(maskText: maskText, screen: Offset.zero & screen, limit: maxNodes - (keyboard > 0 ? 1 : 0));
+    final walker = _Walker(maskText: maskText, screen: Offset.zero & screen, limit: maxNodes - 1);
     walker.visit(root, unmasked: false, inInput: false);
-    final out = walker.out;
-    if (keyboard > 0) {
-      out.add(_node('grey', Rect.fromLTWH(0, screen.height - keyboard, screen.width, keyboard)));
-    }
+    // What wasn't looked at may be private, and half a keypad can't be recognised.
+    final out = walker.full ? [_node('grey', Offset.zero & screen)] : walker.out;
+    if (keyboard > 0) out.add(_keyboard(screen, keyboard));
     return out;
   }
+
+  /// What a tap is judged by: the nodes on screen plus what takes touches without being seen (inside a zero opacity),
+  /// with no text. Null when there is no screen yet or it has too much on it to be read whole.
+  static List<Map<String, Object?>>? forTap() {
+    final app = _app();
+    if (app == null) return null;
+    final walker = _Walker(maskText: true, screen: Offset.zero & app.screen, limit: ReplayController.maxNodes - 1);
+    walker.visit(app.root, unmasked: false, inInput: false);
+    if (walker.full) return null;
+    return [...walker.out, ...walker.unseen, if (app.keyboard > 0) _keyboard(app.screen, app.keyboard)];
+  }
+
+  /// The on-screen keyboard, [height] high at the bottom of [screen].
+  static Map<String, Object?> _keyboard(Size screen, double height) =>
+      _node('grey', Rect.fromLTWH(0, screen.height - height, screen.width, height));
 
   /// Captures the app's whole screen now (the implicit view and the root element), or null when there is no
   /// screen yet.
   static List<Map<String, Object?>>? captureApp({required bool maskText}) {
+    final app = _app();
+    return app == null ? null : nodes(app.root, maskText: maskText, screen: app.screen, keyboard: app.keyboard);
+  }
+
+  /// The app's root element, screen size and keyboard height in logical pixels, or null when there is no screen yet.
+  static ({Element root, Size screen, double keyboard})? _app() {
     final binding = WidgetsBinding.instance;
     final root = binding.rootElement;
     final view = binding.platformDispatcher.implicitView;
     if (root == null || view == null || view.devicePixelRatio <= 0) return null;
-    final size = view.physicalSize / view.devicePixelRatio;
-    final keyboard = view.viewInsets.bottom / view.devicePixelRatio;
-    return nodes(root, maskText: maskText, screen: size, keyboard: keyboard);
+    return (
+      root: root,
+      screen: view.physicalSize / view.devicePixelRatio,
+      keyboard: view.viewInsets.bottom / view.devicePixelRatio,
+    );
   }
 
   /// One node of kind [k] covering [rect], with the optional fields given.
@@ -137,10 +161,19 @@ class _Walker {
   /// The nodes found so far, back to front.
   final List<Map<String, Object?>> out = [];
 
+  /// What isn't painted but may still take touches (inside a zero opacity); only used to judge taps.
+  final List<Map<String, Object?>> unseen = [];
+
+  /// True while looking at something that isn't painted.
+  bool _hidden = false;
+
+  /// True once the limit stopped the walk.
+  bool get full => out.length >= limit || unseen.length >= limit;
+
   /// Visits [e] and the elements below it that are on stage. [unmasked] is true below an [MsUnmask]; [inInput] is
   /// true inside a text field (whose hint and label never carry text either).
   void visit(Element e, {required bool unmasked, required bool inInput}) {
-    if (out.length >= limit) return;
+    if (full) return;
     final w = e.widget;
     if (w is MsPrivate) {
       final area = _areaCovered(e).intersect(screen);
@@ -155,7 +188,14 @@ class _Walker {
     }
     if (e is RenderObjectElement) {
       final ro = e.renderObject;
-      if (!ro.attached || !_painted(ro)) return; // opacity 0, offstage and the like: nothing below shows
+      if (!ro.attached) return;
+      if (!_hidden && !_painted(ro)) {
+        // Opacity 0 and the like: nothing below shows, but it still takes touches.
+        _hidden = true;
+        visit(e, unmasked: false, inInput: inInput);
+        _hidden = false;
+        return;
+      }
       if (ro is RenderBox && !_visitBox(ro, w, unmasked: unmasked, inInput: inInput)) return;
     }
     // Only children on stage: a route covered by another one, an Offstage, an inactive IndexedStack child are skipped.
@@ -286,7 +326,8 @@ class _Walker {
 
   /// Adds [node] while there is room.
   void _add(Map<String, Object?> node) {
-    if (out.length < limit) out.add(node);
+    final list = _hidden ? unseen : out;
+    if (list.length < limit) list.add(node);
   }
 }
 
@@ -304,8 +345,8 @@ class ReplayRecorder {
   bool _started = false;
   Timer? _timer;
 
-  /// Where each pointer that may become a recorded tap went down, to tell a tap from a drag.
-  final Map<int, Offset> _downs = {};
+  /// Where and when each pointer that may become a recorded tap went down, to tell a tap from a drag.
+  final Map<int, ({Offset position, int at})> _downs = {};
 
   /// Starts watching frames and taps and the one-second capture timer. Safe to call more than once.
   void start() {
@@ -346,11 +387,13 @@ class ReplayRecorder {
   /// it goes down, by the screen at that moment (the app's reaction shows a frame later at the earliest).
   void _onPointer(PointerEvent event) {
     if (event is PointerDownEvent) {
-      if (_mayRecord(event.position)) _downs[event.pointer] = event.position;
+      if (_mayRecord(event.position)) {
+        _downs[event.pointer] = (position: event.position, at: controller.now());
+      }
     } else if (event is PointerUpEvent) {
       final down = _downs.remove(event.pointer);
-      if (down != null && (event.position - down).distance < kTouchSlop) {
-        controller.addTap(down.dx, down.dy);
+      if (down != null && (event.position - down.position).distance < kTouchSlop) {
+        controller.addTap(down.position.dx, down.position.dy, at: down.at);
       }
     } else if (event is PointerCancelEvent) {
       _downs.remove(event.pointer);
@@ -362,9 +405,8 @@ class ReplayRecorder {
   bool _mayRecord(Offset at) {
     try {
       if (!controller.wantsTaps) return false;
-      final nodes = ReplayCapture.captureApp(maskText: true);
-      if (nodes == null || nodes.length >= ReplayController.maxNodes) return false;
-      return tapAllowed(hideKeypads(nodes), at.dx, at.dy);
+      final nodes = ReplayCapture.forTap();
+      return nodes != null && tapAllowed(hideKeypads(nodes), at.dx, at.dy);
     } catch (_) {
       return false; // replay must never break the app
     }

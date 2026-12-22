@@ -110,6 +110,8 @@ void main() {
     next.configure('MS-APP00001', 'com.acme.shop', host);
     expect(next.consent, isTrue);
     expect(next.settings.on, isTrue);
+    expect(next.settings.maskText, isTrue); // text stays hidden until the site answers in this run
+    next.applyAnswer('{"replay":{"on":true,"sample":100,"maskText":false}}');
     expect(next.settings.maskText, isFalse);
     expect(next.wantsFrame(), isTrue);
     expect(next.tab, isNot(rc.tab)); // a new tab per launch

@@ -17,21 +17,21 @@ typedef ReplayNode = Map<String, Object?>;
 
 /// A key is at least this big and at most this big, in points (bigger things are cards or photos).
 const double _minW = 4;
-const double _maxW = 160;
+const double _maxW = 360;
 const double _minH = 8;
-const double _maxH = 100;
+const double _maxH = 160;
 
 /// Centres this close, in points, are in the same row or column.
 const double _near = 8;
 
-/// Fewest keys that make a keypad; a pad has at least the digits 1 to 9.
-const int _minKeys = 9;
+/// Fewest keys that make a keypad: the digits 1 to 9, less one that is made differently (a 1 without letters).
+const int _minKeys = 8;
 
 /// This many keys in one row are a row of digits, a letter keyboard or a calendar.
 const int _longRow = 7;
 
 /// Rows of one keypad are at most this far apart, in points.
-const double _maxPitch = 160;
+const double _maxPitch = 220;
 
 /// A rectangle in screen points: left, top, right and bottom.
 class _Area {
