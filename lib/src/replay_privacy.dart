@@ -93,8 +93,11 @@ class _Cell {
 double _of(ReplayNode n, String key) => (n[key] as num? ?? 0).toDouble();
 
 /// [nodes] with every keypad replaced by one grey box, on top. The same list when there is none. Null when there was
-/// too much to search: a keypad may be there, so the screen must be treated as one that couldn't be read whole.
+/// too much to search, or a place that isn't a number: a keypad may be there, so the screen must be treated as one that
+/// couldn't be read whole.
 List<ReplayNode>? hideKeypads(List<ReplayNode> nodes) {
+  // A view scaled by "not a number" has no place, and one such size would make every key look too big.
+  if (nodes.any((n) => ['x', 'y', 'w', 'h'].any((side) => !_of(n, side).isFinite))) return null;
   final areas = _keypads(nodes);
   if (areas == null) return null;
   if (areas.isEmpty) return nodes;
@@ -240,7 +243,9 @@ _Area? _keypadArea(
   ];
   if (keys + min(alone.length, 1) < _minKeys) return null;
   final pad = _around(_cellsIn([for (final i in block) rows[i]], columns), step / 2, pitch);
-  return alone.isEmpty ? pad : pad.around(_around(_cellsIn(alone, columns), _near, _near));
+  // None when the key stands right on the edge of its column, where the two ways of measuring can differ.
+  final loners = _cellsIn(alone, columns);
+  return loners.isEmpty ? pad : pad.around(_around(loners, _near, _near));
 }
 
 /// How many of [columns] have a centre of [xs] in them; both are sorted. A plain loop: it runs for every row and grid.

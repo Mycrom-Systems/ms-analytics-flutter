@@ -64,6 +64,34 @@ void main() {
     });
   }
 
+  /// The keys 1 to 9 as boxes of 80 x 60, their centres 100 apart from (60.4, 100).
+  List<Map<String, Object?>> nine() => [
+        for (var i = 0; i < 9; i++) {'k': 'box', 'x': 20.4 + i % 3 * 100, 'y': 70 + i ~/ 3 * 80, 'w': 80, 'h': 60},
+      ];
+
+  test('a place that is not a number makes the screen not whole, so no key is kept', () {
+    expect(tapAllowed(hideKeypads(nine())!, 60, 100), isFalse);
+    for (final side in ['x', 'y', 'w', 'h']) {
+      for (final odd in [double.nan, double.infinity]) {
+        final nodes = nine()..add({'k': 'box', 'x': 0, 'y': 500, 'w': 10, 'h': 10, side: odd});
+        expect(hideKeypads(nodes), isNull, reason: '$side $odd');
+      }
+    }
+  });
+
+  test('a key alone on the very edge of its column does not stop the search', () {
+    final nodes = nine()..add({'k': 'box', 'x': 28.4, 'y': 310, 'w': 80, 'h': 60});
+    expect(tapAllowed(hideKeypads(nodes)!, 60, 100), isFalse);
+  });
+
+  test('too many labels to look through make the screen not whole', () {
+    final nodes = <Map<String, Object?>>[
+      for (var i = 0; i < 300; i++)
+        {'k': 'text', 'x': i * 37 % 300, 'y': i * 53 % 800, 'w': 20 + i * 7 % 60, 'h': 14 + i % 9},
+    ];
+    expect(hideKeypads(nodes), isNull);
+  });
+
   group('through the recorder', () {
     late List<Map<String, Object?>> sent;
     late ReplayController controller;
