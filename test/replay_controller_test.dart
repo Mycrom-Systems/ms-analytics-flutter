@@ -409,6 +409,45 @@ void main() {
     expect(sent[1]['st'], greaterThan(sent[0]['st'] as int));
   });
 
+  test('a tap on a screen that stood still past its chunk is kept, with that screen', () async {
+    recording();
+    rc.screenName = 'Home';
+    frame(0);
+    now += 11000;
+    await rc.tick();
+    expect(frame(0), isFalse);
+    expect(sent, hasLength(1)); // a still screen makes one chunk
+    rc.addTap(3, 3);
+    rc.addTap(4, 4);
+    await rc.flush();
+    expect(sent.map((b) => b['seq']).toList(), [0, 1]);
+    final first = (sent[0]['frames'] as List).single as Map;
+    expect(sent[1]['frames'], [
+      {...first, 'at': now},
+    ]);
+    expect(sent[1]['taps'], [
+      {'at': now, 'x': 3, 'y': 3},
+      {'at': now, 'x': 4, 'y': 4},
+    ]);
+  });
+
+  test("a still screen isn't repeated for a tap on another screen or under another text setting", () async {
+    recording();
+    rc.screenName = 'Home';
+    frame(0);
+    await rc.flush();
+    rc.screenName = 'Next'; // its first frame isn't taken yet
+    rc.addTap(1, 1);
+    rc.screenName = 'Home';
+    rc.applyAnswer('{"accepted":1,"replay":{"on":true,"sample":100,"maskText":true}}');
+    rc.addTap(2, 2);
+    rc.setConsent(false);
+    rc.setConsent(true);
+    rc.addTap(3, 3);
+    await rc.flush();
+    expect(sent, hasLength(1));
+  });
+
   test('taps are only kept while recording', () async {
     rc.addTap(1, 1);
     recording();
