@@ -191,6 +191,10 @@ class ReplayController {
 
   /// The last frame's screen name and nodes as JSON, to skip frames that show nothing new.
   String? _lastFrame;
+
+  /// The same frame as it was sent, its size and the text setting it was last seen with, for a tap on a screen that has
+  /// stood still since its chunk was sealed.
+  ({Map<String, Object?> frame, int size, bool maskText})? _still;
   int _lastFrameAt = 0;
 
   /// The screen name frames are filed under (set by `Analytics.screen` and the navigator observer).
@@ -278,6 +282,7 @@ class ReplayController {
     _chunkBytes = 0;
     _sid = null;
     _lastFrame = null;
+    _still = null;
   }
 
   /// The session to record now, or null when nothing may be captured: no consent, opted out, replay off, not
@@ -313,8 +318,13 @@ class ReplayController {
           <String, Object?>{'k': 'grey', 'x': 0, 'y': 0, 'w': sw, 'h': sh},
         ];
     final key = jsonEncode([name, n]);
-    if (key == _lastFrame) return false;
+    if (key == _lastFrame) {
+      // It looks the same under this setting.
+      if (_still case final last?) _still = (frame: last.frame, size: last.size, maskText: maskText);
+      return false;
+    }
     _lastFrame = key;
+    _still = null;
     _lastFrameAt = now;
     final frame = <String, Object?>{'at': now, 's': name, 'n': n};
     final size = utf8.encode(jsonEncode(frame)).length + 1;
@@ -326,6 +336,7 @@ class ReplayController {
     if (_frames.isEmpty) _chunkStartedAt = now;
     _frames.add(frame);
     _chunkBytes += size;
+    _still = (frame: frame, size: size, maskText: maskText);
     _sw = sw;
     _sh = sh;
     if (_frames.length >= maxFrames) _seal();
@@ -341,8 +352,23 @@ class ReplayController {
   /// Adds a tap at ([x], [y]) in logical pixels, when a recording is running; [at] is when the finger went down. The
   /// caller has checked that the tap may be recorded (ReplayRecorder in capture.dart).
   void addTap(double x, double y, {int? at}) {
-    if (!wantsTaps || (at != null && at < _startedAt)) return; // from before this recording began
-    _taps.add({'at': at ?? _clock(), 'x': _round(x), 'y': _round(y)});
+    final when = at ?? _clock();
+    if (!wantsTaps || when < _startedAt) return; // from before this recording began
+    if (_frames.isEmpty && !_reopen(when)) return;
+    _taps.add({'at': when, 'x': _round(x), 'y': _round(y)});
+  }
+
+  /// Opens a chunk for a tap at time [at] on a screen that hasn't changed since its chunk was sealed: it starts with that
+  /// same frame again, because a chunk needs one. False when there is none, or when the app has gone to another screen
+  /// or the site changed its text setting since (the next frame isn't taken yet).
+  bool _reopen(int at) {
+    final last = _still;
+    if (last == null || at < (last.frame['at']! as int) || last.maskText != maskText) return false;
+    if (last.frame['s'] != _cut(screenName, maxScreen)) return false;
+    _chunkStartedAt = _clock();
+    _frames.add({...last.frame, 'at': at});
+    _chunkBytes = last.size;
+    return true;
   }
 
   /// Starts recording session [sid] at [now]: the open chunk of an earlier session is sealed first. A session
