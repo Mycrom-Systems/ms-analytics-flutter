@@ -12,7 +12,7 @@ dependencies:
   metricsensei_analytics:
     git:
       url: https://github.com/Mycrom-Systems/ms-analytics-flutter.git
-      ref: v1.0.0
+      ref: v1.1.0
 ```
 
 Then `flutter pub get`.
@@ -70,7 +70,26 @@ screen view for each.
 ### Privacy
 - All text is masked by default: a text label is sent as a box, with no characters and no length. Wrap static
   labels you are happy to show in `MsUnmask(child: ...)`. When the site's "mask all text" setting is on, no text is
-  sent even inside `MsUnmask`.
+  sent even inside `MsUnmask`. After an app start no text is sent until the service has answered with the site's
+  settings.
+- `MsPrivate(child: ...)` hides a whole area: one grey box, nothing in it is read and no tap on it is recorded. Use
+  it for PIN pads, card and health details, and screens where the choice itself is personal. It wins over `MsUnmask`.
+- A number pad or keyboard the app draws itself from buttons or labels is found by its layout and shown as one grey
+  box. Don't rely on that alone. Not found: keys in a ring (a dial), a turned pad, rows shifted sideways or a middle
+  column set lower, fewer than seven keys on screen at once, keys taller than a fifth of the screen, keys that are
+  images, digits with letters of the same size beside them, digits in only two columns that aren't all there, and a
+  pad drawn by a `CustomPainter` that has a child. Wrap every PIN pad in `MsPrivate`.
+- The same rule makes many ordinary screens grey, in part or as a whole, and no tap on the grey is recorded: a feed with
+  three buttons under each post, a list with three values in a row (name, quantity, price) from about four rows on, a
+  product grid in three columns, wrapped tag chips, tables, calendars, and often a settings list with a label and a
+  value in each row. That is the safe side, but heatmaps of such screens will be nearly empty.
+- What a `CustomPainter` draws can't be read. No tap is recorded on a `CustomPaint` that is over 100 x 100 pixels
+  and has no child.
+- Taps are positions only. A tap on anything grey is dropped, judged by the screen at the moment the finger goes
+  down, so this also holds for the first tap on a PIN pad that has just opened, and for one under a zero opacity. No
+  tap is recorded on a password field, and none until the service has answered in this app run.
+- A screen with 400 boxes or more, or with too many labels to look through for keypads (about 200 of different widths
+  can be enough), is one grey box and keeps no tap.
 - Text fields (`TextField`, `CupertinoTextField`, anything built on `EditableText`) are always an empty "input"
   box, even inside `MsUnmask`; their hint and label carry no text either. Fields with `obscureText` are "secure"
   boxes. They can never be unmasked.

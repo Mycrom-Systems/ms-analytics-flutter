@@ -111,7 +111,7 @@ void main() {
     expect(body['app'], 'com.acme.shop');
     expect(body['os'], 'Android');
     expect(body['lang'], 'en-US');
-    expect(body['sv'], '1.0.0');
+    expect(body['sv'], '1.1.0');
     expect(body['lib'], 'flutter');
     expect(hex32.hasMatch(body['sid'] as String), isTrue);
     expect(hex32.hasMatch(body['vid'] as String), isTrue);
@@ -273,7 +273,7 @@ void main() {
     expect(r.keys.toSet(), {'v', 'src', 'sv', 'where', 'name', 'msg', 'site', 'os'});
     expect(r['v'], 1);
     expect(r['src'], 'flutter');
-    expect(r['sv'], '1.0.0');
+    expect(r['sv'], '1.1.0');
     expect(r['where'], 'flush');
     expect(r['name'], 'http_404');
     expect(r['site'], 'MS-APP00001');

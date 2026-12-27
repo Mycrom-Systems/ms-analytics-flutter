@@ -110,6 +110,8 @@ void main() {
     next.configure('MS-APP00001', 'com.acme.shop', host);
     expect(next.consent, isTrue);
     expect(next.settings.on, isTrue);
+    expect(next.settings.maskText, isTrue); // text stays hidden until the site answers in this run
+    next.applyAnswer('{"replay":{"on":true,"sample":100,"maskText":false}}');
     expect(next.settings.maskText, isFalse);
     expect(next.wantsFrame(), isTrue);
     expect(next.tab, isNot(rc.tab)); // a new tab per launch
@@ -208,7 +210,7 @@ void main() {
     expect(b['st'], started);
     expect(b['os'], 'iOS');
     expect(b['lib'], 'flutter');
-    expect(b['sv'], '1.0.0');
+    expect(b['sv'], '1.1.0');
     expect(b['sw'], 390);
     expect(b['sh'], 844);
     final frames = (b['frames'] as List).cast<Map<String, dynamic>>();

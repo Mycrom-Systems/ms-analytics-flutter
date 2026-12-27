@@ -5,4 +5,4 @@
 library;
 
 export 'src/analytics.dart' show Analytics, AppSite, MsReplayNavigatorObserver;
-export 'src/capture.dart' show MsUnmask;
+export 'src/capture.dart' show MsPrivate, MsUnmask;

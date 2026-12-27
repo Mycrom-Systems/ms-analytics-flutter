@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.0 (2026-12-22)
+- Privacy: a number pad or keyboard the app draws itself is recorded as one grey box, and taps on it are never
+  recorded. Taps on anything else shown grey (web views, maps, camera, video) are no longer recorded either.
+- `MsPrivate(child: ...)` hides a whole area in session replay: one grey box, nothing in it read, no taps.
+
 ## 1.0.0 (2026-12-10)
 - First release. Screens, events, sessions and revenue sent to `/v1/app` with the same rules as the iOS and
   Android SDKs 1.3.0 (batch IDs saved before the first send, retries from 10 seconds to 5 minutes, Retry-After,

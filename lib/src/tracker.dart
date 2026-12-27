@@ -11,7 +11,7 @@ import 'dart:convert';
 import 'dart:math';
 
 /// The SDK's version, sent as `sv` in every body. Must match `version` in pubspec.yaml (see README "Releasing").
-const String sdkVersion = '1.0.0';
+const String sdkVersion = '1.1.0';
 
 /// The library name sent as `lib` in every body, so the service can tell Flutter apps from native ones.
 const String sdkLib = 'flutter';
